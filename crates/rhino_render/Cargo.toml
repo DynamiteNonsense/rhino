@@ -1,0 +1,10 @@
+[package]
+name = "rhino_render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rhino_core.workspace = true
+rhino_logic.workspace = true
+glam.workspace = true

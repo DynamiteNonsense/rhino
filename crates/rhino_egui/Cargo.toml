@@ -1,0 +1,13 @@
+[package]
+name = "rhino_egui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rhino_core.workspace = true
+rhino_logic.workspace = true
+rhino_render.workspace = true
+glam.workspace = true
+egui.workspace = true
+image.workspace = true

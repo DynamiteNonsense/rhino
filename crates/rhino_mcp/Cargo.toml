@@ -1,0 +1,14 @@
+[package]
+name = "rhino_mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rhino_core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[[bin]]
+name = "rhino-mcp"
+path = "src/bin/rhino-mcp.rs"

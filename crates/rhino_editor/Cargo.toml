@@ -1,0 +1,23 @@
+[package]
+name = "rhino_editor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "rhino"
+path = "src/main.rs"
+
+[dependencies]
+rhino_core.workspace = true
+rhino_logic.workspace = true
+rhino_render.workspace = true
+rhino_egui.workspace = true
+rhino_mcp.workspace = true
+rhino_ai.workspace = true
+glam.workspace = true
+egui.workspace = true
+eframe.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rfd.workspace = true

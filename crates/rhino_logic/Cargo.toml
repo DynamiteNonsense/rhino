@@ -1,0 +1,9 @@
+[package]
+name = "rhino_logic"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rhino_core.workspace = true
+glam.workspace = true
