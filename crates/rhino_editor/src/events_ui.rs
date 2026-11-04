@@ -171,7 +171,7 @@ fn zone_frame(fill: Color32, focused: bool) -> egui::Frame {
         .rounding(8.0)
         .inner_margin(egui::Margin::same(6.0))
         .stroke(if focused {
-            egui::Stroke::new(1.0, theme::ACCENT.linear_multiply(0.6))
+            egui::Stroke::new(1.0_f32, theme::ACCENT.linear_multiply(0.6))
         } else {
             egui::Stroke::NONE
         })
@@ -230,7 +230,10 @@ fn event_card(
             let avail = ui.available_width() - 40.0;
             let cond_w = (avail * 0.4).max(170.0);
             let act_w = (avail - cond_w - 10.0).max(170.0);
-            let dim = |c: Color32| if edited.enabled { c } else { c.linear_multiply(0.45) };
+            // Флаг копируем заранее: иначе замыкание держит ссылку на `edited`,
+            // и его нельзя будет менять при сбросе блока в зону.
+            let enabled = edited.enabled;
+            let dim = move |c: Color32| if enabled { c } else { c.linear_multiply(0.45) };
 
             // Условия
             let (_, dropped) = ui.dnd_drop_zone::<BlockDrag, ()>(zone_frame(dim(theme::COND), focused), |ui| {
@@ -407,7 +410,7 @@ fn handle_drop(
 fn new_event_zone(ui: &mut egui::Ui, scene: Id, out: &mut Out) {
     ui.add_space(4.0);
     let frame = egui::Frame::none()
-        .stroke(egui::Stroke::new(1.0, theme::LINE))
+        .stroke(egui::Stroke::new(1.0_f32, theme::LINE))
         .rounding(10.0)
         .inner_margin(egui::Margin::same(14.0));
     let (_, dropped) = ui.dnd_drop_zone::<BlockDrag, ()>(frame, |ui| {

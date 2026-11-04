@@ -47,10 +47,10 @@ pub fn apply(ctx: &egui::Context) {
     v.override_text_color = Some(TEXT);
     v.hyperlink_color = ACCENT;
     v.selection.bg_fill = ACCENT.linear_multiply(0.35);
-    v.selection.stroke = Stroke::new(1.0, ACCENT);
+    v.selection.stroke = Stroke::new(1.0_f32, ACCENT);
     v.window_rounding = Rounding::same(14.0);
     v.menu_rounding = Rounding::same(10.0);
-    v.window_stroke = Stroke::new(1.0, LINE);
+    v.window_stroke = Stroke::new(1.0_f32, LINE);
     v.window_shadow = egui::epaint::Shadow {
         offset: egui::vec2(0.0, 12.0),
         blur: 32.0,
@@ -62,7 +62,7 @@ pub fn apply(ctx: &egui::Context) {
     let r = Rounding::same(8.0);
     v.widgets.noninteractive.bg_fill = PANEL;
     v.widgets.noninteractive.weak_bg_fill = PANEL;
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, LINE);
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, LINE);
     v.widgets.noninteractive.rounding = r;
 
     v.widgets.inactive.bg_fill = SURFACE;
@@ -72,7 +72,7 @@ pub fn apply(ctx: &egui::Context) {
 
     v.widgets.hovered.bg_fill = SURFACE_HI;
     v.widgets.hovered.weak_bg_fill = SURFACE_HI;
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0, LINE);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, LINE);
     v.widgets.hovered.rounding = r;
     v.widgets.hovered.expansion = 0.0;
 

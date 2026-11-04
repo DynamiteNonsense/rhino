@@ -67,7 +67,7 @@ fn system_prompt(app: &EditorApp) -> String {
             let ty = p
                 .scene(app.scene)
                 .and_then(|s| s.instance(id))
-                .map(|i| p.type_name(i.object))
+                .map(|i| p.type_name(i.type_id))
                 .unwrap_or_default();
             format!("экземпляр {id} типа «{ty}»")
         }

@@ -146,9 +146,9 @@ impl<'a> RenderBackend for EguiBackend<'a> {
                             self.painter.add(egui::Shape::convex_polygon(
                                 pts.clone(),
                                 Color32::from_rgba_unmultiplied(255, 90, 140, 40),
-                                Stroke::new(1.5, Color32::from_rgb(255, 90, 140)),
+                                Stroke::new(1.5_f32, Color32::from_rgb(255, 90, 140)),
                             ));
-                            self.painter.line_segment([pts[0], pts[2]], Stroke::new(1.0, Color32::from_rgb(255, 90, 140)));
+                            self.painter.line_segment([pts[0], pts[2]], Stroke::new(1.0_f32, Color32::from_rgb(255, 90, 140)));
                         }
                     }
                 }

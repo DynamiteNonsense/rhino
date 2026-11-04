@@ -121,7 +121,7 @@ fn object_row(
                         ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, "T", egui::FontId::proportional(16.0), c);
                     }
                     Visual::Sprite { .. } => {
-                        ui.painter().rect_stroke(r.shrink(2.0), 4.0, egui::Stroke::new(1.5, theme::ACCENT));
+                        ui.painter().rect_stroke(r.shrink(2.0), 4.0, egui::Stroke::new(1.5_f32, theme::ACCENT));
                     }
                     Visual::Rect { .. } => {
                         ui.painter().rect_filled(r.shrink(2.0), 5.0, c);

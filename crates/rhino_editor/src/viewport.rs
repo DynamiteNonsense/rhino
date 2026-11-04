@@ -337,7 +337,7 @@ fn edit_view(
     if app.viewport.show_grid {
         draw_grid(painter, rect, scene_rect, app.viewport.grid * cam.zoom);
     }
-    painter.rect_stroke(scene_rect, 4.0, Stroke::new(1.0, theme::LINE));
+    painter.rect_stroke(scene_rect, 4.0, Stroke::new(1.0_f32, theme::LINE));
 
     EguiBackend {
         painter,
@@ -354,19 +354,19 @@ fn edit_view(
     {
         painter.add(egui::Shape::closed_line(
             corners(item, &cam, rect, vs).to_vec(),
-            Stroke::new(1.0, Color32::from_white_alpha(70)),
+            Stroke::new(1.0_f32, Color32::from_white_alpha(70)),
         ));
     }
     if let Some(item) = list.items.iter().find(|it| selected.is_some() && it.entity == selected) {
         let pts = corners(item, &cam, rect, vs);
-        painter.add(egui::Shape::closed_line(pts.to_vec(), Stroke::new(1.5, theme::ACCENT)));
+        painter.add(egui::Shape::closed_line(pts.to_vec(), Stroke::new(1.5_f32, theme::ACCENT)));
         if item.angle.abs() < 1e-3 {
             for p in pts {
                 painter.rect(
                     Rect::from_center_size(p, egui::vec2(HANDLE, HANDLE)),
                     2.0,
                     theme::BG,
-                    Stroke::new(1.5, theme::ACCENT),
+                    Stroke::new(1.5_f32, theme::ACCENT),
                 );
             }
         }
@@ -382,7 +382,7 @@ fn edit_view(
                 Rect::from_center_size(c, size),
                 3.0,
                 theme::ACCENT.linear_multiply(0.15),
-                Stroke::new(1.0, theme::ACCENT),
+                Stroke::new(1.0_f32, theme::ACCENT),
             );
         }
     }
@@ -467,7 +467,7 @@ fn draw_grid(painter: &egui::Painter, view: Rect, scene: Rect, step: f32) {
         return;
     }
     let color = Color32::from_white_alpha(9);
-    let stroke = Stroke::new(1.0, color);
+    let stroke = Stroke::new(1.0_f32, color);
     let start_x = scene.min.x + ((area.min.x - scene.min.x) / step).ceil() * step;
     let mut x = start_x;
     while x <= area.max.x {
