@@ -1,3 +1,6 @@
+# Собирает rhino.exe и rhino-mcp.exe на серверах GitHub.
+# Готовый архив появляется во вкладке Actions, в разделе Artifacts у запуска.
+# Если запушить тег вида v0.1.0, архив ещё и прикрепится к релизу.
 name: build
 
 on:
@@ -7,20 +10,26 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      # Пятые версии работают на Node.js 24, поэтому предупреждения про Node 20 больше не будет.
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
-      - name: Build
+      - name: Сборка
         run: cargo build --release -p rhino_editor -p rhino_mcp
 
-      - name: Package
+      - name: Упаковка
         shell: pwsh
         run: |
+          # Рядом с exe кладём исходники движка: игры ссылаются на крейт
+          # rhino_runtime по пути, и редактор ищет его в папке crates рядом с собой.
           New-Item -ItemType Directory -Force dist/rhino | Out-Null
           Copy-Item target/release/rhino.exe dist/rhino/
           Copy-Item target/release/rhino-mcp.exe dist/rhino/
@@ -29,7 +38,18 @@ jobs:
           Copy-Item Cargo.toml, README.md dist/rhino/
           Compress-Archive -Path dist/rhino -DestinationPath rhino-windows.zip
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: rhino-windows
           path: rhino-windows.zip
+
+      # Тесты идут после упаковки: если какой-то тест упадёт,
+      # архив с редактором всё равно уже будет в Artifacts.
+      - name: Тесты
+        run: cargo test --workspace
+
+      - name: Релиз
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: rhino-windows.zip
