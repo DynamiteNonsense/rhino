@@ -1,0 +1,35 @@
+name: build
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release -p rhino_editor -p rhino_mcp
+
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/rhino | Out-Null
+          Copy-Item target/release/rhino.exe dist/rhino/
+          Copy-Item target/release/rhino-mcp.exe dist/rhino/
+          Copy-Item -Recurse crates dist/rhino/crates
+          Copy-Item -Recurse docs dist/rhino/docs
+          Copy-Item Cargo.toml, README.md dist/rhino/
+          Compress-Archive -Path dist/rhino -DestinationPath rhino-windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rhino-windows
+          path: rhino-windows.zip
