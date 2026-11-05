@@ -550,6 +550,42 @@ fn var_field(ui: &mut egui::Ui, p: &Project, object: Id, v: &mut String) -> bool
     changed
 }
 
+/// Имя анимации: вписать руками или выбрать из анимаций типа.
+fn anim_field(ui: &mut egui::Ui, p: &Project, object: Id, v: &mut String, allow_any: bool) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.label(theme::muted("Анимация"));
+        let hint = if allow_any { "любая" } else { "имя" };
+        changed |= ui.add(egui::TextEdit::singleline(v).hint_text(hint).desired_width(110.0)).changed();
+        if let Some(t) = p.object_type(object) {
+            if !t.animations.is_empty() {
+                ui.menu_button("▾", |ui| {
+                    if allow_any && ui.button(theme::muted("любая")).clicked() {
+                        v.clear();
+                        changed = true;
+                        ui.close_menu();
+                    }
+                    for a in &t.animations {
+                        if ui.button(a.name.as_str()).clicked() {
+                            *v = a.name.clone();
+                            changed = true;
+                            ui.close_menu();
+                        }
+                    }
+                });
+            }
+        }
+    });
+    if let Some(t) = p.object_type(object) {
+        if t.animations.is_empty() {
+            ui.label(theme::muted("У этого типа пока нет анимаций. Их добавляют в инспекторе спрайта.").size(12.0));
+        } else if !v.trim().is_empty() && t.animation(v).is_none() {
+            ui.label(egui::RichText::new("Такой анимации у типа нет").size(12.0).color(theme::WARN));
+        }
+    }
+    changed
+}
+
 pub fn condition_editor(ui: &mut egui::Ui, c: &mut Condition, p: &Project) -> bool {
     let mut ch = false;
     match c {
@@ -577,6 +613,15 @@ pub fn condition_editor(ui: &mut egui::Ui, c: &mut Condition, p: &Project) -> bo
                 ch |= op_picker(ui, op);
                 ch |= ui.add(egui::DragValue::new(value).speed(1.0)).changed();
             });
+        }
+        Condition::IsPlaying { object, animation } => {
+            ch |= object_picker(ui, "Объект", "obj", p, object);
+            ch |= anim_field(ui, p, *object, animation, false);
+        }
+        Condition::AnimationFinished { object, animation } => {
+            ch |= object_picker(ui, "Объект", "obj", p, object);
+            ch |= anim_field(ui, p, *object, animation, true);
+            ui.label(theme::muted("Срабатывает, когда анимация без повтора доиграла до последнего кадра.").size(12.0));
         }
     }
     ch
@@ -631,6 +676,23 @@ pub fn action_editor(ui: &mut egui::Ui, a: &mut Action, p: &Project) -> bool {
             ch |= text(ui, "Скрипт", script);
             ch |= text(ui, "Функция", function);
             ui.label(theme::muted("Работает в собранной игре: скрипт должен быть подключён к сцене.").size(12.0));
+        }
+        Action::SetAnimation { object, animation } => {
+            ch |= object_picker(ui, "Объект", "obj", p, object);
+            ch |= anim_field(ui, p, *object, animation, false);
+        }
+        Action::ScrollTo { x, y } => {
+            ch |= num(ui, "X", x, 1.0);
+            ch |= num(ui, "Y", y, 1.0);
+            ui.label(theme::muted("Центр камеры в координатах сцены. За края сцены камера не выйдет.").size(12.0));
+        }
+        Action::SetMirrored { object, mirrored } => {
+            ch |= object_picker(ui, "Объект", "obj", p, object);
+            ui.horizontal(|ui| {
+                ui.label(theme::muted("Смотрит"));
+                ch |= ui.selectable_value(mirrored, false, "вправо").changed();
+                ch |= ui.selectable_value(mirrored, true, "влево").changed();
+            });
         }
     }
     ch

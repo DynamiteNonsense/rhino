@@ -2,7 +2,7 @@
 //! экземпляр, тип объекта или, если ничего не выбрано, саму сцену.
 
 use egui::{DragValue, RichText};
-use rhino_core::{Behavior, Edit, Id, Value, Vec2, Visual};
+use rhino_core::{Animation, Behavior, Edit, Id, Value, Vec2, Visual};
 use rhino_egui::{color32, from_color32};
 
 use crate::app::{EditorApp, Selection};
@@ -16,6 +16,28 @@ pub fn show(app: &mut EditorApp, ui: &mut egui::Ui) {
             Selection::None => scene(app, ui),
         }
     });
+}
+
+/// Текстовое поле, которое применяет значение, только когда из него ушли:
+/// по Enter или кликом в другое место. Пока человек печатает, черновик
+/// хранится в памяти egui. Так переименование не спотыкается о пустую
+/// строку посередине набора и не плодит лишних шагов отмены.
+pub fn commit_text(ui: &mut egui::Ui, salt: impl std::hash::Hash, current: &str, width: f32) -> Option<String> {
+    let id = ui.make_persistent_id(salt);
+    let draft_id = id.with("draft");
+    let mut draft: String = ui
+        .data_mut(|d| d.get_temp::<String>(draft_id))
+        .unwrap_or_else(|| current.to_string());
+    let r = ui.add(egui::TextEdit::singleline(&mut draft).id(id).desired_width(width));
+    if r.lost_focus() {
+        ui.data_mut(|d| d.remove::<String>(draft_id));
+        let text = draft.trim().to_string();
+        return (!text.is_empty() && text != current).then_some(text);
+    }
+    if r.has_focus() {
+        ui.data_mut(|d| d.insert_temp(draft_id, draft));
+    }
+    None
 }
 
 /// Поле значения переменной. Тип можно сменить кликом по подписи.
@@ -222,6 +244,10 @@ fn object_type(app: &mut EditorApp, ui: &mut egui::Ui, id: Id) {
         }
     });
 
+    if matches!(t.visual, Visual::Sprite { .. }) {
+        animations(app, ui, id, &t.animations, &key);
+    }
+
     // ---------- Поведения ----------
     theme::section(ui, "Поведения");
     for (index, b) in t.behaviors.iter().enumerate() {
@@ -257,9 +283,7 @@ fn object_type(app: &mut EditorApp, ui: &mut egui::Ui, id: Id) {
     theme::section(ui, "Переменные");
     for var in &t.variables {
         ui.horizontal(|ui| {
-            let mut vname = var.name.clone();
-            let r = ui.add(egui::TextEdit::singleline(&mut vname).desired_width(90.0));
-            if r.lost_focus() && vname != var.name && !vname.trim().is_empty() {
+            if let Some(vname) = commit_text(ui, ("var-name", id, var.name.as_str()), &var.name, 90.0) {
                 app.queue(Edit::RenameVariable { object: id, from: var.name.clone(), to: vname });
             }
             let mut v = var.default.clone();
@@ -284,6 +308,146 @@ fn object_type(app: &mut EditorApp, ui: &mut egui::Ui, id: Id) {
     ui.add_space(20.0);
     if ui.button(RichText::new("Удалить тип").color(theme::BAD)).clicked() {
         app.queue(Edit::DeleteObjectType { id });
+    }
+}
+
+/// Выбор картинок в папке проекта. Пути возвращаются относительными
+/// и отсортированными по имени, чтобы кадры «run_01, run_02…» встали по порядку.
+fn pick_images(app: &mut EditorApp, many: bool) -> Vec<String> {
+    let Some(root) = app.root() else {
+        app.notify("Сначала сохраните проект в папку");
+        return Vec::new();
+    };
+    let dialog = rfd::FileDialog::new()
+        .add_filter("Картинки", &["png", "jpg", "jpeg"])
+        .set_directory(&root);
+    let mut files = if many {
+        dialog.pick_files().unwrap_or_default()
+    } else {
+        dialog.pick_file().into_iter().collect()
+    };
+    files.sort();
+    app.textures.clear();
+    files
+        .into_iter()
+        .map(|f| {
+            let rel = f.strip_prefix(&root).map(|p| p.to_path_buf()).unwrap_or(f);
+            rel.to_string_lossy().replace('\\', "/")
+        })
+        .collect()
+}
+
+/// Маленькое живое превью анимации прямо в карточке.
+fn animation_preview(app: &mut EditorApp, ui: &mut egui::Ui, anim: &Animation) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(44.0, 44.0), egui::Sense::hover());
+    ui.painter().rect_filled(rect, 6.0, theme::BG);
+    if anim.frames.is_empty() {
+        ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "нет\nкадров", egui::FontId::proportional(9.0), theme::MUTED);
+        return;
+    }
+    let time = ui.input(|i| i.time);
+    let count = anim.frames.len();
+    let step = (time * anim.fps.max(0.1) as f64) as usize;
+    // Неповторяющуюся анимацию в превью всё равно крутим, но с паузой на
+    // последнем кадре, чтобы было видно, чем она заканчивается.
+    let index = if anim.looping { step % count } else { (step % (count + 4)).min(count - 1) };
+    let ctx = ui.ctx().clone();
+    if let Some(tex) = app.textures.get(&ctx, &anim.frames[index]) {
+        let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+        ui.painter().image(tex, rect.shrink(3.0), uv, egui::Color32::WHITE);
+    }
+    if anim.frames.len() > 1 {
+        ctx.request_repaint_after(std::time::Duration::from_millis(30));
+    }
+}
+
+/// Раздел «Анимации» у спрайтов. Весь список уходит одной правкой:
+/// так проще и отмене, и ИИ-агенту, который видит те же данные.
+fn animations(app: &mut EditorApp, ui: &mut egui::Ui, id: Id, current: &[Animation], key: &str) {
+    theme::section(ui, "Анимации");
+    let mut list = current.to_vec();
+    // Мелкие правки вроде скорости склеиваются в один шаг отмены,
+    // а добавление и удаление идут отдельными шагами.
+    let mut tweaked = false;
+    let mut reshaped = false;
+    let mut remove: Option<usize> = None;
+
+    if list.is_empty() {
+        ui.label(theme::muted("Сейчас у спрайта одна картинка. Добавьте анимацию, и он оживёт: бег, прыжок, взрыв.").size(12.0));
+    }
+    for (i, anim) in list.iter_mut().enumerate() {
+        theme::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                animation_preview(app, ui, anim);
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        if let Some(name) = commit_text(ui, ("anim-name", id, i), &anim.name, 110.0) {
+                            anim.name = name;
+                            reshaped = true;
+                        }
+                        if i == 0 {
+                            ui.label(theme::muted("основная").size(11.0))
+                                .on_hover_text("С неё объект начинает игру, её первый кадр виден в редакторе");
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.add(egui::Button::new(theme::muted("×")).frame(false)).on_hover_text("Удалить анимацию").clicked() {
+                                remove = Some(i);
+                            }
+                        });
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label(theme::muted("Кадров/с"));
+                        tweaked |= ui.add(DragValue::new(&mut anim.fps).range(0.5..=60.0).speed(0.2)).changed();
+                        tweaked |= ui.checkbox(&mut anim.looping, "по кругу").changed();
+                    });
+                });
+            });
+
+            let mut drop_frame: Option<usize> = None;
+            for (fi, frame) in anim.frames.iter_mut().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.label(theme::muted(format!("{:>2}", fi + 1)).size(11.0).monospace());
+                    tweaked |= ui.add(egui::TextEdit::singleline(frame).desired_width(170.0)).changed();
+                    if ui.add(egui::Button::new(theme::muted("×")).frame(false)).on_hover_text("Убрать кадр").clicked() {
+                        drop_frame = Some(fi);
+                    }
+                });
+            }
+            if let Some(fi) = drop_frame {
+                anim.frames.remove(fi);
+                reshaped = true;
+            }
+            if ui.small_button("+ кадры…").on_hover_text("Можно выбрать сразу несколько картинок").clicked() {
+                let picked = pick_images(app, true);
+                if !picked.is_empty() {
+                    anim.frames.extend(picked);
+                    reshaped = true;
+                }
+            }
+        });
+        ui.add_space(4.0);
+    }
+    if let Some(i) = remove {
+        list.remove(i);
+        reshaped = true;
+    }
+    if ui.button("+ Анимация").clicked() {
+        let base = if list.is_empty() { "Стоит" } else { "Анимация" };
+        let mut name = base.to_string();
+        let mut n = 2;
+        while list.iter().any(|a| a.name.to_lowercase() == name.to_lowercase()) {
+            name = format!("{base} {n}");
+            n += 1;
+        }
+        list.push(Animation::new(&name));
+        reshaped = true;
+    }
+
+    if reshaped {
+        app.queue(Edit::SetAnimations { object: id, animations: list });
+    } else if tweaked {
+        app.queue_merge(Edit::SetAnimations { object: id, animations: list }, format!("{key}:anims"));
     }
 }
 
@@ -316,6 +480,11 @@ fn behavior_params(ui: &mut egui::Ui, b: &mut Behavior) -> bool {
         }
         Behavior::DestroyOutside => {
             ui.label(theme::muted("Удаляется, улетев за сцену.").size(12.0));
+        }
+        Behavior::ScrollTo { lag } => {
+            row(ui, "Плавность, с", lag, 0.01);
+            *lag = lag.clamp(0.0, 2.0);
+            ui.label(theme::muted("Камера едет за объектом и не выходит за края сцены. 0 значит без задержки.").size(12.0));
         }
     }
     changed
@@ -356,6 +525,20 @@ fn scene(app: &mut EditorApp, ui: &mut egui::Ui) {
         let mut c = color32(s.background);
         if egui::color_picker::color_edit_button_srgba(ui, &mut c, egui::color_picker::Alpha::Opaque).changed() {
             app.queue_merge(Edit::UpdateScene { scene: scene_id, name: None, size: None, background: Some(from_color32(c)) }, format!("{key}:bg"));
+        }
+    });
+
+    // Окно одно на весь проект, но живёт здесь: так его видно рядом с размером поля.
+    let window = app.project.settings.window;
+    let (mut w, mut h) = (window[0], window[1]);
+    ui.horizontal(|ui| {
+        ui.label(theme::muted("Окно игры")).on_hover_text(
+            "Сколько сцены видно за раз. Если поле больше окна, камера ездит по нему, например за объектом с поведением «Камера следит».",
+        );
+        let a = ui.add(DragValue::new(&mut w).range(64..=8192)).changed();
+        let b = ui.add(DragValue::new(&mut h).range(64..=8192)).changed();
+        if a || b {
+            app.queue_merge(Edit::SetWindowSize { width: w, height: h }, "window-size".to_string());
         }
     });
 

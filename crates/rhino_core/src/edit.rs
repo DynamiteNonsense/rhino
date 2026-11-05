@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::events::{Action, Condition, Event};
 use crate::id::Id;
 use crate::math::{Transform, Vec2};
-use crate::project::{Behavior, Instance, Project, VariableDef, Visual};
+use crate::project::{Animation, Behavior, Instance, Project, VariableDef, Visual};
 use crate::value::Value;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -35,6 +35,12 @@ pub enum Edit {
     },
     DeleteObjectType {
         id: Id,
+    },
+    /// Заменяет весь список анимаций типа. Список целиком проще и для
+    /// редактора, и для агента, чем десяток мелких правок про кадры.
+    SetAnimations {
+        object: Id,
+        animations: Vec<Animation>,
     },
     AddBehavior {
         object: Id,
@@ -81,6 +87,11 @@ pub enum Edit {
     },
     SetStartScene {
         scene: Id,
+    },
+    /// Размер окна игры. Это же и область, которую видит камера.
+    SetWindowSize {
+        width: u32,
+        height: u32,
     },
     PlaceInstance {
         scene: Id,
@@ -220,6 +231,35 @@ impl Project {
                 }
                 Ok(None)
             }
+            Edit::SetAnimations { object, animations } => {
+                if self.object_type(object).is_none() {
+                    return Err(no_type(object));
+                }
+                let mut seen: Vec<String> = Vec::new();
+                for a in &animations {
+                    let key = a.name.trim().to_lowercase();
+                    if key.is_empty() {
+                        return Err("У анимации должно быть имя".into());
+                    }
+                    if seen.contains(&key) {
+                        return Err(format!("Анимация «{}» встречается дважды", a.name.trim()));
+                    }
+                    if !(a.fps > 0.0) {
+                        return Err(format!("У анимации «{}» скорость должна быть больше нуля", a.name.trim()));
+                    }
+                    seen.push(key);
+                }
+                let t = self.object_type_mut(object).ok_or_else(|| no_type(object))?;
+                t.animations = animations
+                    .into_iter()
+                    .map(|mut a| {
+                        a.name = a.name.trim().to_string();
+                        a.fps = a.fps.min(240.0);
+                        a
+                    })
+                    .collect();
+                Ok(None)
+            }
             Edit::AddBehavior { object, behavior } => {
                 let t = self.object_type_mut(object).ok_or_else(|| no_type(object))?;
                 if t.behaviors.iter().any(|b| b.same_kind(&behavior)) {
@@ -330,6 +370,13 @@ impl Project {
                 if self.start_scene == Some(scene) {
                     self.start_scene = self.scenes.first().map(|s| s.id);
                 }
+                Ok(None)
+            }
+            Edit::SetWindowSize { width, height } => {
+                if !(64..=8192).contains(&width) || !(64..=8192).contains(&height) {
+                    return Err("Размер окна должен быть от 64 до 8192 пикселей".into());
+                }
+                self.settings.window = [width, height];
                 Ok(None)
             }
             Edit::SetStartScene { scene } => {
@@ -555,6 +602,39 @@ mod tests {
         assert!(p.scene(scene).unwrap().instance(id).is_some());
         p.apply(Edit::DeleteInstance { scene, instance: id }).unwrap();
         assert!(p.scene(scene).unwrap().instance(id).is_none());
+    }
+
+    #[test]
+    fn animations_are_validated() {
+        let mut p = Project::example();
+        let ty = p.object_types[0].id;
+        let mut run = Animation::new("Бег");
+        run.frames = vec!["a.png".into(), "b.png".into()];
+        p.apply(Edit::SetAnimations { object: ty, animations: vec![run.clone()] }).unwrap();
+        assert_eq!(p.object_type(ty).unwrap().animations.len(), 1);
+        assert!(p.object_type(ty).unwrap().animation("бег").is_some());
+
+        // Повтор имени без учёта регистра отклоняется, и старый список остаётся.
+        let twin = Animation::new("БЕГ");
+        let err = p.apply(Edit::SetAnimations { object: ty, animations: vec![run, twin] });
+        assert!(err.is_err());
+        assert_eq!(p.object_type(ty).unwrap().animations.len(), 1);
+    }
+
+    #[test]
+    fn window_size_has_sane_limits() {
+        let mut p = Project::example();
+        p.apply(Edit::SetWindowSize { width: 640, height: 360 }).unwrap();
+        assert_eq!(p.settings.window, [640, 360]);
+        assert!(p.apply(Edit::SetWindowSize { width: 0, height: 360 }).is_err());
+        assert_eq!(p.settings.window, [640, 360]);
+    }
+
+    #[test]
+    fn old_projects_load_without_animations() {
+        let json = r#"{"id":1,"name":"Ящик","visual":{"kind":"rect","color":[1,2,3,255]},"size":[10,10]}"#;
+        let t: crate::project::ObjectType = serde_json::from_str(json).unwrap();
+        assert!(t.animations.is_empty());
     }
 
     #[test]

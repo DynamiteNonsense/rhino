@@ -52,6 +52,15 @@ impl Camera2D {
         self.center += before - after;
     }
 
+    /// Камера игры: показывает область `view` вокруг `center`, вписанную
+    /// в окно целиком. Если пропорции окна другие, по краям остаются поля.
+    pub fn letterbox(view: Vec2, center: Vec2, viewport: Vec2, padding: f32) -> Self {
+        let mut cam = Self::default();
+        cam.fit(view, viewport, padding);
+        cam.center = center;
+        cam
+    }
+
     /// Вписать прямоугольник мира в окно с отступом.
     pub fn fit(&mut self, area: Vec2, viewport: Vec2, padding: f32) {
         let avail = (viewport - Vec2::splat(padding * 2.0)).max(Vec2::splat(1.0));

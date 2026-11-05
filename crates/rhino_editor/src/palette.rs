@@ -67,9 +67,14 @@ fn items(app: &EditorApp) -> Vec<Item> {
         item("Сохранить в папку…", "", Command::SaveAs),
         item("Открыть проект…", "", Command::Open),
         item("Новый проект", "", Command::NewProject),
-        item("Отменить", "Ctrl Z", Command::Undo),
-        item("Повторить", "Ctrl Shift Z", Command::Redo),
     ];
+    // Отмену показываем, только когда есть что отменять: пустые команды в палитре лишь мешают.
+    if app.history.can_undo() {
+        v.push(item("Отменить", "Ctrl Z", Command::Undo));
+    }
+    if app.history.can_redo() {
+        v.push(item("Повторить", "Ctrl Shift Z", Command::Redo));
+    }
     for (i, (name, _, _)) in objects::presets().iter().enumerate() {
         v.push(item(format!("Новый объект: {}", name.to_lowercase()), "", Command::NewType(i)));
     }

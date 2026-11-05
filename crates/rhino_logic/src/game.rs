@@ -81,6 +81,7 @@ impl Game {
         self.world.time += dt as f64;
         self.world.frame += 1;
 
+        self.world.step_animations(dt);
         behaviors::step(&mut self.world, dt);
 
         for (_, s) in self.scripts.iter_mut() {
@@ -114,6 +115,7 @@ impl Game {
         }
 
         self.world.sweep();
+        self.world.clamp_camera();
         self.world.input.end_frame();
     }
 }
@@ -133,5 +135,102 @@ mod tests {
         let id = game.world.ids_of(player)[0];
         let y = game.world.get(id).unwrap().transform.position.y;
         assert!(y < 700.0, "игрок провалился: y = {y}");
+    }
+
+    /// Проект со спрайтом «Взрыв»: два кадра, без повтора, и событие,
+    /// которое удаляет взрыв, когда анимация доиграла.
+    fn explosion_project() -> (Project, Id) {
+        use rhino_core::{Action, Animation, Color, Condition, Edit, Vec2, Visual};
+        let mut p = Project::empty("тест");
+        let scene = p.start_scene.unwrap();
+        let ty = p
+            .apply(Edit::CreateObjectType {
+                name: "Взрыв".into(),
+                visual: Some(Visual::Sprite { path: "boom.png".into(), tint: Color::WHITE }),
+                size: Some(Vec2::new(32.0, 32.0)),
+            })
+            .unwrap()
+            .unwrap();
+        let mut boom = Animation::new("Бах");
+        boom.frames = vec!["boom1.png".into(), "boom2.png".into()];
+        boom.fps = 10.0;
+        boom.looping = false;
+        p.apply(Edit::SetAnimations { object: ty, animations: vec![boom] }).unwrap();
+        p.apply(Edit::PlaceInstance { scene, object: ty, x: 50.0, y: 50.0, layer: None }).unwrap();
+        p.apply(Edit::AddEvent {
+            scene,
+            parent: None,
+            conditions: vec![Condition::AnimationFinished { object: ty, animation: "бах".into() }],
+            actions: vec![Action::Destroy { object: ty }],
+            comment: None,
+        })
+        .unwrap();
+        (p, ty)
+    }
+
+    #[test]
+    fn animation_plays_and_finishes() {
+        let (p, ty) = explosion_project();
+        let mut game = Game::new(p, None, ScriptRegistry::new()).unwrap();
+        let id = game.world.ids_of(ty)[0];
+        assert_eq!(game.world.animation(id), "Бах");
+        let first = game.world.get(id).map(|e| game.world.frame_image(e).map(String::from));
+        assert_eq!(first, Some(Some("boom1.png".to_string())));
+
+        // Десять кадров в секунду и два кадра: через 0,15 с виден второй.
+        for _ in 0..9 {
+            game.step(1.0 / 60.0);
+        }
+        let e = game.world.get(id).unwrap();
+        assert_eq!(game.world.frame_image(e), Some("boom2.png"));
+
+        // Ещё немного, и анимация заканчивается, а событие удаляет взрыв.
+        for _ in 0..12 {
+            game.step(1.0 / 60.0);
+        }
+        assert!(game.world.ids_of(ty).is_empty(), "взрыв должен был исчезнуть");
+    }
+
+    #[test]
+    fn camera_follows_and_stays_inside_scene() {
+        use rhino_core::{Behavior, Edit, Vec2};
+        let mut p = Project::example();
+        let scene = p.start_scene.unwrap();
+        // Делаем уровень вдвое шире окна, чтобы камере было куда ехать.
+        let size = p.scene(scene).unwrap().size;
+        p.apply(Edit::UpdateScene {
+            scene,
+            name: None,
+            size: Some(Vec2::new(size.x.max(1280.0) * 2.0, size.y)),
+            background: None,
+        })
+        .unwrap();
+        let player = p.object_types.iter().find(|t| t.name == "Игрок").unwrap().id;
+        p.apply(Edit::AddBehavior { object: player, behavior: Behavior::ScrollTo { lag: 0.0 } }).unwrap();
+
+        let mut game = Game::new(p, None, ScriptRegistry::new()).unwrap();
+        let id = game.world.ids_of(player)[0];
+        let far = Vec2::new(game.world.scene_size.x * 0.5, 300.0);
+        game.world.get_mut(id).unwrap().transform.set_xy(far);
+        game.step(1.0 / 60.0);
+        let x = game.world.get(id).unwrap().transform.xy().x;
+        assert!((game.world.camera.x - x).abs() < 1.0, "камера должна стоять на игроке");
+
+        // У самого края камера упирается и дальше не едет.
+        game.world.set_camera(Vec2::new(1.0e6, 1.0e6));
+        let view = game.world.camera_view();
+        assert!(view.max.x <= game.world.scene_size.x + 0.01);
+    }
+
+    #[test]
+    fn mirroring_keeps_size() {
+        let mut game = Game::new(Project::example(), None, ScriptRegistry::new()).unwrap();
+        let player = game.world.type_id("Игрок").unwrap();
+        let id = game.world.ids_of(player)[0];
+        let before = game.world.size_of(game.world.get(id).unwrap());
+        game.world.set_mirrored(id, true);
+        assert!(game.world.is_mirrored(id));
+        let after = game.world.size_of(game.world.get(id).unwrap());
+        assert_eq!(before, after);
     }
 }

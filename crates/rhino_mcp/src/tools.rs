@@ -4,7 +4,7 @@
 use std::path::{Component, Path, PathBuf};
 
 use rhino_core::{
-    Action, Behavior, Color, CompareOp, Condition, Edit, Event, Id, Key, Project, Value, Vec2,
+    Action, Animation, Behavior, Color, CompareOp, Condition, Edit, Event, Id, Key, Project, Value, Vec2,
     Visual,
 };
 use serde_json::{json, Value as Json};
@@ -45,8 +45,15 @@ pub fn definitions() -> Vec<Json> {
                 "sprite_path": { "type": "string", "description": "Путь к картинке относительно папки проекта" },
                 "text": { "type": "string" },
                 "behaviors": { "type": "array", "items": { "type": "string",
-                    "enum": ["platform", "eight_direction", "bullet", "solid", "rotate", "bound_to_scene", "destroy_outside"] } },
-                "variables": { "type": "object", "description": "Переменные и значения по умолчанию, например {\"здоровье\": 3}" }
+                    "enum": ["platform", "eight_direction", "bullet", "solid", "rotate", "bound_to_scene", "destroy_outside", "scroll_to"] } },
+                "variables": { "type": "object", "description": "Переменные и значения по умолчанию, например {\"здоровье\": 3}" },
+                "animations": { "type": "array", "description": "Только для shape=sprite. Первая анимация основная.",
+                    "items": { "type": "object", "required": ["name"], "properties": {
+                        "name": { "type": "string" },
+                        "frames": { "type": "array", "items": { "type": "string" }, "description": "Пути к кадрам относительно папки проекта" },
+                        "fps": { "type": "number", "default": 8 },
+                        "looping": { "type": "boolean", "default": true }
+                    }}}
             }}),
         ),
         tool(
@@ -352,6 +359,17 @@ fn create_object_type(backend: &mut dyn Backend, args: &Json) -> Result<String, 
             })?;
         }
     }
+    if let Some(raw) = args.get("animations") {
+        let animations: Vec<Animation> = serde_json::from_value(raw.clone())
+            .map_err(|e| format!("Не понял список animations: {e}"))?;
+        if !animations.is_empty() {
+            if shape != "sprite" {
+                notes.push("анимации бывают только у спрайтов, пропустил".to_string());
+            } else {
+                backend.apply(Edit::SetAnimations { object: id, animations })?;
+            }
+        }
+    }
     let p = backend.project()?;
     let mut text = format!("Создан тип «{}» с id {id}", p.type_name(id));
     if !notes.is_empty() {
@@ -384,26 +402,35 @@ fn describe_events(p: &Project, list: &[Event], depth: usize) -> String {
 }
 
 fn overview(p: &Project) -> Result<String, String> {
-    let mut out = format!("Проект «{}»\n\nТипы объектов:\n", p.name);
+    let mut out = format!(
+        "Проект «{}», окно игры {}×{}\n\nТипы объектов:\n",
+        p.name, p.settings.window[0], p.settings.window[1]
+    );
     if p.object_types.is_empty() {
         out.push_str("  пока нет\n");
     }
     for t in &p.object_types {
         let behaviors: Vec<&str> = t.behaviors.iter().map(|b| b.key()).collect();
+        let anims: Vec<String> = t
+            .animations
+            .iter()
+            .map(|a| format!("{} ({} кадр., {} к/с{})", a.name, a.frames.len(), a.fps, if a.looping { "" } else { ", один раз" }))
+            .collect();
         let vars: Vec<String> = t
             .variables
             .iter()
             .map(|v| format!("{}={}", v.name, v.default))
             .collect();
         out.push_str(&format!(
-            "  [{}] {} — {}, {}×{}, поведения: [{}], переменные: [{}]\n",
+            "  [{}] {} — {}, {}×{}, поведения: [{}], переменные: [{}]{}\n",
             t.id,
             t.name,
             t.visual.kind_title(),
             t.size.x,
             t.size.y,
             behaviors.join(", "),
-            vars.join(", ")
+            vars.join(", "),
+            if anims.is_empty() { String::new() } else { format!(", анимации: [{}]", anims.join(", ")) }
         ));
     }
     out.push_str("\nСцены:\n");
@@ -436,6 +463,19 @@ fn reference() -> String {
         Edit::UpdateObjectType { id: t, name: None, visual: Some(Visual::Ellipse { color: Color::rgb(80, 200, 120) }), size: None },
         Edit::AddBehavior { object: t, behavior: Behavior::Bullet { speed: 300.0 } },
         Edit::SetVariable { object: t, name: "здоровье".into(), default: Value::Number(3.0) },
+        Edit::SetWindowSize { width: 1280, height: 720 },
+        Edit::SetAnimations {
+            object: t,
+            animations: vec![
+                Animation { name: "Стоит".into(), frames: vec!["assets/hero_idle.png".into()], fps: 4.0, looping: true },
+                Animation {
+                    name: "Бег".into(),
+                    frames: vec!["assets/hero_run1.png".into(), "assets/hero_run2.png".into(), "assets/hero_run3.png".into()],
+                    fps: 10.0,
+                    looping: true,
+                },
+            ],
+        },
         Edit::PlaceInstance { scene: s, object: t, x: 400.0, y: 300.0, layer: None },
         Edit::SetTransform { scene: s, instance: Id(10), x: Some(500.0), y: None, angle: Some(45.0), scale_x: None, scale_y: None },
         Edit::DeleteInstance { scene: s, instance: Id(10) },
@@ -482,6 +522,10 @@ fn reference() -> String {
         .collect();
     out.push_str(&format!(
         "\nКлавиши: {}\nСравнения: {}\nЦвет пишется массивом [r, g, b, a].\n\
+         Окно игры (set_window_size) это ещё и область камеры: если сцена больше, камера ездит по ней,\n\
+         за объектом с поведением scroll_to или по действию scroll_to.\n\
+         Анимации есть только у спрайтов. set_animations заменяет весь список, первая анимация основная.\n\
+         «Включить анимацию» не перезапускает уже играющую, её можно ставить в каждый кадр.\n\
          Условия в одном событии соединяются через И. Подсобытия (children) видят экземпляры,\n\
          отобранные родителем: «Игрок касается Монеты» и затем «Удалить Монету» удалит только ту монету.\n",
         keys.join(", "),

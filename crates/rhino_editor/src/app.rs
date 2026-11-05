@@ -534,6 +534,24 @@ impl EditorApp {
                     self.palette.toggle();
                 }
 
+                // Отмена и повтор: тихие кнопки, которые гаснут, когда делать нечего.
+                let can_redo = self.history.can_redo() && self.play.is_none();
+                if ui
+                    .add_enabled(can_redo, egui::Button::new("↪").frame(false))
+                    .on_hover_text("Повторить · Ctrl Shift Z")
+                    .clicked()
+                {
+                    self.redo();
+                }
+                let can_undo = self.history.can_undo() && self.play.is_none();
+                if ui
+                    .add_enabled(can_undo, egui::Button::new("↩").frame(false))
+                    .on_hover_text("Отменить · Ctrl Z")
+                    .clicked()
+                {
+                    self.undo();
+                }
+
                 ui.add_space(8.0);
                 let (label, fill) = if self.play.is_some() {
                     ("■  Стоп", theme::BAD)

@@ -16,6 +16,6 @@ pub use events::{Action, CompareOp, Condition, Event, EventSheet, Key};
 pub use id::Id;
 pub use math::{Aabb, Quat, Transform, Vec2, Vec3};
 pub use project::{
-    Behavior, Color, Instance, Layer, ObjectType, Project, Scene, Settings, VariableDef, Visual,
+    Animation, Behavior, Color, Instance, Layer, ObjectType, Project, Scene, Settings, VariableDef, Visual,
 };
 pub use value::Value;

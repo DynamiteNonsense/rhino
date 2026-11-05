@@ -116,6 +116,17 @@ fn apply(world: &mut World, id: Id, behavior: &Behavior, solids: &[(Id, Aabb)], 
                 world.destroy(id);
             }
         }
+        Behavior::ScrollTo { lag } => {
+            let Some(target) = world.get(id).map(|e| e.transform.xy()) else { return };
+            if lag <= 0.0 {
+                world.camera = target;
+            } else {
+                // Экспоненциальное догоняние: плавно и не зависит от частоты кадров.
+                let k = 1.0 - (-dt / lag).exp();
+                world.camera += (target - world.camera) * k;
+            }
+            // Края сцены проверяются один раз в конце кадра, в Game::step.
+        }
         Behavior::Solid => {}
     }
 }

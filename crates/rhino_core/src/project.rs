@@ -117,6 +117,12 @@ pub enum Behavior {
     BoundToScene,
     /// Удаляет объект, когда он улетел далеко за сцену.
     DestroyOutside,
+    /// Камера следует за объектом. `lag` в секундах: 0 значит жёстко,
+    /// без задержки, а 0.2 даёт мягкое догоняющее движение.
+    ScrollTo {
+        #[serde(default)]
+        lag: f32,
+    },
 }
 
 impl Behavior {
@@ -135,6 +141,7 @@ impl Behavior {
             Behavior::Rotate { speed: 90.0 },
             Behavior::BoundToScene,
             Behavior::DestroyOutside,
+            Behavior::ScrollTo { lag: 0.15 },
         ]
     }
 
@@ -147,6 +154,7 @@ impl Behavior {
             Behavior::Rotate { .. } => "Вращение",
             Behavior::BoundToScene => "В пределах сцены",
             Behavior::DestroyOutside => "Удалять за сценой",
+            Behavior::ScrollTo { .. } => "Камера следит",
         }
     }
 
@@ -159,6 +167,7 @@ impl Behavior {
             Behavior::Rotate { .. } => "rotate",
             Behavior::BoundToScene => "bound_to_scene",
             Behavior::DestroyOutside => "destroy_outside",
+            Behavior::ScrollTo { .. } => "scroll_to",
         }
     }
 
@@ -168,6 +177,38 @@ impl Behavior {
 
     pub fn same_kind(&self, other: &Behavior) -> bool {
         std::mem::discriminant(self) == std::mem::discriminant(other)
+    }
+}
+
+/// Покадровая анимация спрайта: набор картинок, которые сменяют друг друга.
+/// Работает только у типов с видом «Спрайт». Первая анимация в списке
+/// считается основной: с неё объект начинает игру, её первый кадр виден в редакторе.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Animation {
+    pub name: String,
+    /// Пути к картинкам относительно папки проекта, по порядку показа.
+    #[serde(default)]
+    pub frames: Vec<String>,
+    /// Кадров в секунду.
+    #[serde(default = "default_fps")]
+    pub fps: f32,
+    /// Повторять по кругу. Если нет, анимация останавливается на последнем кадре.
+    #[serde(default = "yes")]
+    pub looping: bool,
+}
+
+fn default_fps() -> f32 {
+    8.0
+}
+
+impl Animation {
+    pub fn new(name: &str) -> Self {
+        Self {
+            name: name.to_string(),
+            frames: Vec::new(),
+            fps: default_fps(),
+            looping: true,
+        }
     }
 }
 
@@ -188,6 +229,8 @@ pub struct ObjectType {
     pub behaviors: Vec<Behavior>,
     #[serde(default)]
     pub variables: Vec<VariableDef>,
+    #[serde(default)]
+    pub animations: Vec<Animation>,
 }
 
 impl ObjectType {
@@ -197,6 +240,30 @@ impl ObjectType {
 
     pub fn variable(&self, name: &str) -> Option<&VariableDef> {
         self.variables.iter().find(|v| v.name == name)
+    }
+
+    /// Анимации учитываются только у спрайтов: прямоугольнику кадры ни к чему.
+    pub fn animated(&self) -> bool {
+        matches!(self.visual, Visual::Sprite { .. }) && !self.animations.is_empty()
+    }
+
+    pub fn animation(&self, name: &str) -> Option<&Animation> {
+        // Регистр не важен: «Бег» и «бег» это одна анимация.
+        let name = name.trim().to_lowercase();
+        self.animations.iter().find(|a| a.name.to_lowercase() == name)
+    }
+
+    /// Какую картинку показывать, пока игра не запущена: первый кадр
+    /// основной анимации, а если кадров нет, обычный файл спрайта.
+    pub fn idle_image(&self) -> Option<&str> {
+        let Visual::Sprite { path, .. } = &self.visual else {
+            return None;
+        };
+        self.animations
+            .first()
+            .and_then(|a| a.frames.first())
+            .map(String::as_str)
+            .or(Some(path.as_str()))
     }
 }
 
@@ -432,6 +499,7 @@ impl Project {
             size,
             behaviors: Vec::new(),
             variables: Vec::new(),
+            animations: Vec::new(),
         });
         id
     }

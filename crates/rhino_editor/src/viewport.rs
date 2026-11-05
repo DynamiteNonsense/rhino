@@ -111,7 +111,7 @@ fn play_view(
         return;
     };
 
-    play.camera.fit(scene.size, vs, 24.0);
+    play.camera = Camera2D::letterbox(play.game.world.view_size, play.game.world.camera, vs, 24.0);
     rhino_egui::collect_keys(&ctx, &mut play.game.world.input);
     if let Some(p) = response.hover_pos() {
         play.game.world.input.mouse = play.camera.screen_to_world(local(p, rect), vs);
@@ -124,11 +124,14 @@ fn play_view(
         play.game.step(dt);
     }
 
-    let tl = screen(play.camera.world_to_screen(Vec2::ZERO, vs), rect);
-    let br = screen(play.camera.world_to_screen(scene.size, vs), rect);
-    let scene_rect = Rect::from_min_max(tl, br);
-    painter.rect_filled(scene_rect, 6.0, color32(scene.background));
-    let clipped = painter.with_clip_rect(scene_rect);
+    // После шага камера могла уехать, поэтому берём её свежую.
+    play.camera = Camera2D::letterbox(play.game.world.view_size, play.game.world.camera, vs, 24.0);
+    let half = play.game.world.view_size * 0.5;
+    let tl = screen(play.camera.world_to_screen(play.game.world.camera - half, vs), rect);
+    let br = screen(play.camera.world_to_screen(play.game.world.camera + half, vs), rect);
+    let view_rect = Rect::from_min_max(tl, br);
+    painter.rect_filled(view_rect, 6.0, color32(scene.background));
+    let clipped = painter.with_clip_rect(view_rect.intersect(rect));
     let list = world_draw_list(&play.game.world, &scene);
     EguiBackend {
         painter: &clipped,
@@ -338,6 +341,23 @@ fn edit_view(
         draw_grid(painter, rect, scene_rect, app.viewport.grid * cam.zoom);
     }
     painter.rect_stroke(scene_rect, 4.0, Stroke::new(1.0_f32, theme::LINE));
+
+    // Если сцена больше окна игры, показываем рамку того, что игрок увидит
+    // на старте. Так сразу понятно, где кончается экран и начинается уровень.
+    let window = app.project.settings.window;
+    let view = Vec2::new(window[0] as f32, window[1] as f32);
+    if scene.size.x > view.x + 0.5 || scene.size.y > view.y + 0.5 {
+        let vb = screen(cam.world_to_screen(view.min(scene.size), vs), rect);
+        let view_rect = Rect::from_min_max(tl, vb);
+        painter.rect_stroke(view_rect, 0.0, Stroke::new(1.0_f32, theme::ACCENT.linear_multiply(0.45)));
+        painter.text(
+            view_rect.left_top() + egui::vec2(6.0, 4.0),
+            egui::Align2::LEFT_TOP,
+            "окно игры",
+            egui::FontId::proportional(11.0),
+            theme::ACCENT.linear_multiply(0.7),
+        );
+    }
 
     EguiBackend {
         painter,

@@ -128,6 +128,20 @@ impl EventRunner {
                 let n = picked(world, picks, *object).len() as f64;
                 op.test_f64(n, *value as f64)
             }
+            Condition::IsPlaying { object, animation } => {
+                let hit: Vec<Id> = picked(world, picks, *object)
+                    .into_iter()
+                    .filter(|id| world.is_playing(*id, animation))
+                    .collect();
+                narrow(picks, *object, hit)
+            }
+            Condition::AnimationFinished { object, animation } => {
+                let hit: Vec<Id> = picked(world, picks, *object)
+                    .into_iter()
+                    .filter(|id| world.animation_finished(*id, animation))
+                    .collect();
+                narrow(picks, *object, hit)
+            }
         }
     }
 }
@@ -216,5 +230,25 @@ fn act(a: &Action, world: &mut World, picks: &Picks) {
         Action::GoToScene { scene } => world.go_to(*scene),
         Action::Log { text } => world.log(text.clone()),
         Action::RunScript { script, function } => world.run_script(script, function),
+        Action::SetAnimation { object, animation } => {
+            let mut missing = false;
+            for id in picked(world, picks, *object) {
+                missing |= !world.set_animation(id, animation);
+            }
+            if missing {
+                let name = world
+                    .object_type(*object)
+                    .map(|t| t.name.clone())
+                    .unwrap_or_default();
+                // Пишем в консоль один раз, а не на каждый кадр и экземпляр.
+                world.warn_once(format!("У «{name}» нет анимации «{animation}»"));
+            }
+        }
+        Action::ScrollTo { x, y } => world.set_camera(Vec2::new(*x, *y)),
+        Action::SetMirrored { object, mirrored } => {
+            for id in picked(world, picks, *object) {
+                world.set_mirrored(id, *mirrored);
+            }
+        }
     }
 }

@@ -65,8 +65,8 @@ impl eframe::App for RuntimeApp {
             .show(ctx, |ui| {
                 let rect = ui.max_rect();
                 let vs = Vec2::new(rect.width(), rect.height());
-                let mut camera = Camera2D::default();
-                camera.fit(scene.size, vs, 0.0);
+                let world = &self.game.world;
+                let camera = Camera2D::letterbox(world.view_size, world.camera, vs, 0.0);
 
                 if let Some(p) = ctx.input(|i| i.pointer.hover_pos()) {
                     let local = Vec2::new(p.x - rect.min.x, p.y - rect.min.y);
@@ -81,15 +81,22 @@ impl eframe::App for RuntimeApp {
                     println!("{line}");
                 }
 
-                // Поле сцены, вокруг него чёрные полосы, если пропорции окна другие.
-                let tl = camera.world_to_screen(Vec2::ZERO, vs);
-                let br = camera.world_to_screen(scene.size, vs);
-                let scene_rect = egui::Rect::from_min_max(
+                // Камера могла сдвинуться за этот кадр, поэтому пересчитываем её
+                // уже после шага игры. Мышь при этом считалась по прошлому кадру,
+                // разница в один кадр на глаз незаметна.
+                let world = &self.game.world;
+                let camera = Camera2D::letterbox(world.view_size, world.camera, vs, 0.0);
+                let half = world.view_size * 0.5;
+
+                // Видимая часть сцены, вокруг неё чёрные полосы, если пропорции окна другие.
+                let tl = camera.world_to_screen(world.camera - half, vs);
+                let br = camera.world_to_screen(world.camera + half, vs);
+                let view_rect = egui::Rect::from_min_max(
                     rect.min + egui::vec2(tl.x, tl.y),
                     rect.min + egui::vec2(br.x, br.y),
                 );
-                let painter = ui.painter_at(scene_rect);
-                painter.rect_filled(scene_rect, 0.0, rhino_egui::color32(scene.background));
+                let painter = ui.painter_at(view_rect);
+                painter.rect_filled(view_rect, 0.0, rhino_egui::color32(scene.background));
 
                 let list = world_draw_list(&self.game.world, &scene);
                 EguiBackend {

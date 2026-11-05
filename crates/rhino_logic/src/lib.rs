@@ -14,4 +14,4 @@ pub mod world;
 
 pub use game::Game;
 pub use script::{Script, ScriptRegistry};
-pub use world::{Entity, Input, World};
+pub use world::{AnimState, Entity, Input, World};

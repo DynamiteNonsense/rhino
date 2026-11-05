@@ -42,11 +42,13 @@ impl DrawList {
     }
 }
 
-fn item_for(t: &ObjectType, tr: &Transform, entity: Id) -> DrawItem {
+/// `image` нужен анимированным спрайтам: это путь к текущему кадру.
+/// Если его нет, берётся обычная картинка спрайта.
+fn item_for(t: &ObjectType, tr: &Transform, entity: Id, image: Option<&str>) -> DrawItem {
     let (shape, color) = match &t.visual {
         Visual::Rect { color } => (Shape::Rect, *color),
         Visual::Ellipse { color } => (Shape::Ellipse, *color),
-        Visual::Sprite { path, tint } => (Shape::Image(path.clone()), *tint),
+        Visual::Sprite { path, tint } => (Shape::Image(image.unwrap_or(path.as_str()).to_string()), *tint),
         Visual::Text { text, size, color } => (
             Shape::Text {
                 text: text.clone(),
@@ -82,7 +84,7 @@ pub fn scene_draw_list(project: &Project, scene: &Scene) -> DrawList {
         .filter_map(|inst| {
             let rank = layer_rank(scene, inst.layer)?;
             let t = project.object_type(inst.type_id)?;
-            Some((rank, item_for(t, &inst.transform, inst.id)))
+            Some((rank, item_for(t, &inst.transform, inst.id, t.idle_image())))
         })
         .collect();
     // Сортировка устойчивая: внутри слоя сохраняется порядок добавления.
@@ -99,7 +101,7 @@ pub fn world_draw_list(world: &World, scene: &Scene) -> DrawList {
         .filter_map(|e| {
             let rank = layer_rank(scene, e.layer)?;
             let t = world.object_type(e.type_id)?;
-            Some((rank, item_for(t, &e.transform, e.id)))
+            Some((rank, item_for(t, &e.transform, e.id, world.frame_image(e))))
         })
         .collect();
     ranked.sort_by_key(|(rank, _)| *rank);

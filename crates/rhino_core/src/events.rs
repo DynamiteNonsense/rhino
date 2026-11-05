@@ -155,6 +155,18 @@ pub enum Condition {
         op: CompareOp,
         value: f32,
     },
+    /// Отбирает экземпляры, у которых сейчас играет указанная анимация.
+    IsPlaying {
+        object: Id,
+        animation: String,
+    },
+    /// Срабатывает в кадре, когда неповторяющаяся анимация дошла до конца.
+    /// Пустое имя значит «любая анимация».
+    AnimationFinished {
+        object: Id,
+        #[serde(default)]
+        animation: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -213,6 +225,22 @@ pub enum Action {
     RunScript {
         script: String,
         function: String,
+    },
+    /// Включает анимацию. Если она уже играет, ничего не происходит,
+    /// поэтому действие можно спокойно ставить в «Каждый кадр».
+    SetAnimation {
+        object: Id,
+        animation: String,
+    },
+    /// Отражает объект по горизонтали. Нужно, чтобы персонаж смотрел туда, куда бежит.
+    SetMirrored {
+        object: Id,
+        mirrored: bool,
+    },
+    /// Ставит центр камеры в точку сцены. Камера не выходит за края сцены.
+    ScrollTo {
+        x: f32,
+        y: f32,
     },
 }
 
@@ -346,6 +374,14 @@ impl Condition {
                 op: CompareOp::Eq,
                 value: 0.0,
             },
+            Condition::IsPlaying {
+                object: first,
+                animation: String::new(),
+            },
+            Condition::AnimationFinished {
+                object: first,
+                animation: String::new(),
+            },
         ]
     }
 
@@ -361,6 +397,8 @@ impl Condition {
             Condition::Collides { .. } => "Столкновение",
             Condition::CompareVar { .. } => "Сравнить переменную",
             Condition::CountIs { .. } => "Количество объектов",
+            Condition::IsPlaying { .. } => "Играет анимация",
+            Condition::AnimationFinished { .. } => "Анимация закончилась",
         }
     }
 
@@ -385,6 +423,16 @@ impl Condition {
             } => format!("{}.{} {} {}", name(*object), var, op.symbol(), value),
             Condition::CountIs { object, op, value } => {
                 format!("Количество {} {} {}", name(*object), op.symbol(), value)
+            }
+            Condition::IsPlaying { object, animation } => {
+                format!("У {} играет «{}»", name(*object), animation)
+            }
+            Condition::AnimationFinished { object, animation } => {
+                if animation.trim().is_empty() {
+                    format!("У {} закончилась анимация", name(*object))
+                } else {
+                    format!("У {} закончилась «{}»", name(*object), animation)
+                }
             }
         }
     }
@@ -440,6 +488,15 @@ impl Action {
                 script: "example".into(),
                 function: "hello".into(),
             },
+            Action::SetAnimation {
+                object: first,
+                animation: String::new(),
+            },
+            Action::SetMirrored {
+                object: first,
+                mirrored: true,
+            },
+            Action::ScrollTo { x: 0.0, y: 0.0 },
         ]
     }
 
@@ -458,6 +515,9 @@ impl Action {
             Action::GoToScene { .. } => "Перейти на сцену",
             Action::Log { .. } => "Написать в консоль",
             Action::RunScript { .. } => "Вызвать Rust-скрипт",
+            Action::SetAnimation { .. } => "Включить анимацию",
+            Action::SetMirrored { .. } => "Отразить",
+            Action::ScrollTo { .. } => "Камеру в точку",
         }
     }
 
@@ -476,6 +536,15 @@ impl Action {
             Action::GoToScene { scene: s } => format!("Перейти на «{}»", scene(*s)),
             Action::Log { text } => format!("В консоль: {text}"),
             Action::RunScript { script, function } => format!("Rust: {script}::{function}()"),
+            Action::SetAnimation { object, animation } => format!("{}: анимация «{animation}»", name(*object)),
+            Action::ScrollTo { x, y } => format!("Камеру в ({x}, {y})"),
+            Action::SetMirrored { object, mirrored } => {
+                if *mirrored {
+                    format!("{}: смотреть влево", name(*object))
+                } else {
+                    format!("{}: смотреть вправо", name(*object))
+                }
+            }
         }
     }
 }
